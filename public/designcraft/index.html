@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.json">
   
 <script type="module">
-import init, * as bindings from './designcraft-web-de87ac8da96d719a.js';
-const wasm = await init({ module_or_path: './designcraft-web-de87ac8da96d719a_bg.wasm' });
+import init, * as bindings from './designcraft-web-16f39a7afb39f996.js';
+const wasm = await init({ module_or_path: './designcraft-web-16f39a7afb39f996_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -26,7 +26,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
     #designcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
   </style>
-<link rel="modulepreload" href="./designcraft-web-de87ac8da96d719a.js" crossorigin="anonymous" integrity="sha384-nmiqGpWQC9l5pQnwyXqViI7nbwsTGqJ4bbTqdYLeR7wnjGtH+JfYydYFXBYjSM7y"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./designcraft-web-de87ac8da96d719a_bg.wasm" crossorigin="anonymous" integrity="sha384-qxvoEbPQv4WzJxY/TiA1CVMBBHkxEr/BSkZXVLaOM46SfnRInI0vhl26+rmTD8j3" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./designcraft-web-16f39a7afb39f996.js" crossorigin="anonymous" integrity="sha384-0FSSnMXB3uWqLUQKALxbpThEkZnBh+L7VIUWCKGaUKTknv3h0CCMChy7dV+dahOj"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./designcraft-web-16f39a7afb39f996_bg.wasm" crossorigin="anonymous" integrity="sha384-DwpPqENy780vUIIMIYVZWnvCJHwHO44EWwK86N2EnwRWfxPQuWFyv5kXthLi5oUZ" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="designcraft_canvas"></canvas>
   <div id="designcraft_loading">Loading DesignCraft&hellip;</div>

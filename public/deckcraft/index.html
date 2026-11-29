@@ -6,8 +6,8 @@
   <title>DeckCraft</title>
   
 <script type="module">
-import init, * as bindings from './deckcraft-web-b7062431f3e98058.js';
-const wasm = await init({ module_or_path: './deckcraft-web-b7062431f3e98058_bg.wasm' });
+import init, * as bindings from './deckcraft-web-27935687ad1ad1bb.js';
+const wasm = await init({ module_or_path: './deckcraft-web-27935687ad1ad1bb_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -23,7 +23,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
     #deckcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
   </style>
-<link rel="modulepreload" href="./deckcraft-web-b7062431f3e98058.js" crossorigin="anonymous" integrity="sha384-qvPk7CPuuOsRliQ8uElGw2uzrY8jFNB8I/4utd+WL5r4TOeyKDp3hDeQmJZcUgNu"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./deckcraft-web-b7062431f3e98058_bg.wasm" crossorigin="anonymous" integrity="sha384-7FSJbPX2rFKkA13hksSj8VWfAM4uUU6OM4MxEbkTzGbotOgxS+PKuVqsA7F5lTYM" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./deckcraft-web-27935687ad1ad1bb.js" crossorigin="anonymous" integrity="sha384-c1XYXNAIGFNGKeHNJrZjw8Y+LHh5yLNVbH++uGMFIGjxSNYhDBsdE2qh2WaHiyi3"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./deckcraft-web-27935687ad1ad1bb_bg.wasm" crossorigin="anonymous" integrity="sha384-FJi+5Y3QZROvPpQnVFo4gOgVNbsOapRf2P7dJ8UZxcKhdjk6FXB/oz1w9/M/y4zM" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="deckcraft_canvas"></canvas>
   <div id="deckcraft_loading">Loading DeckCraft&hellip;</div>
