@@ -28,7 +28,7 @@
 // Unbuilt (VERSION "dev", as debug builds get it), the worker retires: it drops what a release
 // build kept and unregisters, so `trunk serve` after `trunk serve --release --no-autoreload`
 // shows the development build. Deploying this file unbuilt switches the worker off for everyone.
-/* @build */ const VERSION = "0.51.2-6d690354ca4bfa54", FILES = [{"file":"channel-storage.txt","sha256":"ddb9a0376068f8028c645b775315f7afd0e18e78a612cf81ef992b84696fc2ae"},{"file":"icons/256x256/io.tangencylabs.solidcraft.png","sha256":"71a3e492720571cf572faa51d86a7ff75e9d7dea0916142b51de835bf857c5af"},{"file":"icons/32x32/io.tangencylabs.solidcraft.png","sha256":"894552719c6bf8aa91f9d3ab3f1cb61836708f9ba00daf0324175ac82f16dfab"},{"file":"icons/512x512/io.tangencylabs.solidcraft.png","sha256":"84fde8ef270f5b32afa2d661749b4778a205e7df980dd67795c10f7f4a69e15d"},{"file":"index.html","sha256":"c74cf5185beaa8da168edd4d36b1fa881b360ec7358d6b144a43371502f4f986"},{"file":"loading-fa23566dd89fa92b.css","sha256":"6beeebe803106340480ebee6554cf7c1c33a2ce0410bcb42d7fd4f78e3dee7f2"},{"file":"loading-logo.svg","sha256":"31d87162bb6a5a189bf60575981a1ef24c245d209783d9ad08b8318f66146e3d"},{"file":"manifest.webmanifest","sha256":"dfe478ab0f471db755846239088ce3e0231057c119f763b9a5309d2c5f6e8a9b"},{"file":"solidcraft-web-42351228ae6f36c1.js","sha256":"35907e119095183c2749588f0bb03314a135ac2e3b1171128123ebb1deaede4d"},{"file":"solidcraft-web-42351228ae6f36c1_bg.wasm","sha256":"edbb48a53028fb8359de1eb3808deac84b30f4e4d8ef72b635710c71ebd1246e"}];
+/* @build */ const VERSION = "0.52.0-e3fc4947dc778688", FILES = [{"file":"channel-storage.txt","sha256":"ddb9a0376068f8028c645b775315f7afd0e18e78a612cf81ef992b84696fc2ae"},{"file":"icons/256x256/io.tangencylabs.solidcraft.png","sha256":"71a3e492720571cf572faa51d86a7ff75e9d7dea0916142b51de835bf857c5af"},{"file":"icons/32x32/io.tangencylabs.solidcraft.png","sha256":"894552719c6bf8aa91f9d3ab3f1cb61836708f9ba00daf0324175ac82f16dfab"},{"file":"icons/512x512/io.tangencylabs.solidcraft.png","sha256":"84fde8ef270f5b32afa2d661749b4778a205e7df980dd67795c10f7f4a69e15d"},{"file":"index.html","sha256":"f2416cb16fb63a1f46130c8a136b0ba9d5a97ab7919e89a6716ac9991628b0e0"},{"file":"loading-fa23566dd89fa92b.css","sha256":"6beeebe803106340480ebee6554cf7c1c33a2ce0410bcb42d7fd4f78e3dee7f2"},{"file":"loading-logo.svg","sha256":"31d87162bb6a5a189bf60575981a1ef24c245d209783d9ad08b8318f66146e3d"},{"file":"manifest.webmanifest","sha256":"dfe478ab0f471db755846239088ce3e0231057c119f763b9a5309d2c5f6e8a9b"},{"file":"solidcraft-web-40c9a2ce1793998a.js","sha256":"e0e276780226bf1ae9c87e1e0afebe06467cb33c43dfe338c7c8db176c804766"},{"file":"solidcraft-web-40c9a2ce1793998a_bg.wasm","sha256":"85c7129223981faaf0b398d75336f5135042f04ca80b6c3e6ec96a168dba2165"},{"file":"workers/c0683560cb48ff374ffb63ed8fd299e9f564acf5659db19c2c5edc9469457cc0/solidcraft-compute-worker.js","sha256":"9dd0cdbdc51fda32344c06acf1c154a753ccab745536be608d34378751289a5b"},{"file":"workers/c0683560cb48ff374ffb63ed8fd299e9f564acf5659db19c2c5edc9469457cc0/solidcraft-compute-worker_bg.wasm","sha256":"ad25b612157e70ea777768de25a0088c97a9afe036bfdca8ae076a1ecd73bfb5"},{"file":"workers/c0683560cb48ff374ffb63ed8fd299e9f564acf5659db19c2c5edc9469457cc0/solidcraft-compute-worker_loader.js","sha256":"0f0dcc4b68507004a0eb7a187b61123233b7968f32ab1b6d85b3528b7f5a973f"}];
 const RETIRE = VERSION === "dev";
 
 const PATH = new URL(self.registration.scope).pathname;
@@ -238,13 +238,30 @@ async function launchOrKept(event) {
 /** A page's files come from the build it started, else the network. */
 async function asset(event) {
   const build = await startedBy(event.clientId).catch(() => null);
+  const options = { cacheName: build, ignoreSearch: true };
+  if (build && build !== NETWORK) {
+    const kept = await caches.match(event.request, options);
+    if (kept) return kept;
+  }
+  // Imports by a dedicated worker can arrive without a page's build record.
+  // All three assets share a content digest, so a complete retained build
+  // can answer for that exact bundle without mixing glue and Wasm.
+  const prefix = url("workers/");
+  const workerFile = event.request.url.startsWith(prefix) && event.request.url.slice(prefix.length).split(/[?#]/)[0];
+  if (workerFile && /^[a-f0-9]{64}\/solidcraft-compute-worker(?:_loader\.js|\.js|_bg\.wasm)$/.test(workerFile)) {
+    for (const name of await caches.keys()) {
+      if (name === build || !name.startsWith(CACHE_PREFIX) || !(await has(name, COMPLETE))) continue;
+      const part = await caches.match(event.request, { cacheName: name, ignoreSearch: true });
+      if (part) return part;
+    }
+    return fetch(event.request);
+  }
   // A page whose build is not known, or whose build's copy is gone, would get another build's files
   // (a mixed page that never starts). It fails visibly instead: reloading starts a whole build.
   if (!build || (build !== NETWORK && !(await caches.has(build)))) {
     return new Response("This page's version of the app is no longer kept. Reload the page.", { status: 503, headers: { "Content-Type": "text/plain" } });
   }
-  const kept = build === NETWORK ? null : await caches.match(event.request, { cacheName: build, ignoreSearch: true });
-  return kept || fetch(event.request);
+  return fetch(event.request);
 }
 
 self.addEventListener("fetch", (event) => {
