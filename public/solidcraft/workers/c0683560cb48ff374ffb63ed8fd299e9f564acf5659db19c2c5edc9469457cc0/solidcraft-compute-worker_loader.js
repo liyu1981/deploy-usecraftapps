@@ -1,1 +1,0 @@
-import init from './solidcraft-compute-worker.js';await init();

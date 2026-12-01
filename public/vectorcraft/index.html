@@ -18,8 +18,8 @@
   <link rel="apple-touch-icon" href="icons/256/ai.storyteller.vectorcraft.png">
   
 <script type="module">
-import init, * as bindings from './vectorcraft-web-80ef79e0b9e423a1.js';
-const wasm = await init({ module_or_path: './vectorcraft-web-80ef79e0b9e423a1_bg.wasm' });
+import init, * as bindings from './vectorcraft-web-4fcc8b2396f911d4.js';
+const wasm = await init({ module_or_path: './vectorcraft-web-4fcc8b2396f911d4_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -28,6 +28,8 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
+  <!-- The plug-in worker: checks plug-ins being installed and runs filters off the page (apps/vectorcraft-plugin-worker). -->
+  
   <style>
     /* iPad: no page scroll, bounce, pinch zoom, text selection or callout; the app takes the gestures. */
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #262626;
@@ -42,7 +44,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
     #vectorcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
   </style>
-<link rel="modulepreload" href="./vectorcraft-web-80ef79e0b9e423a1.js" crossorigin="anonymous" integrity="sha384-wV5U6DGg3/3DUwXxoQyxJVd/7VMsT5y5l2D/6zbvEaC8Azqdxlt1nbHrYEJ3gt1v"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./vectorcraft-web-80ef79e0b9e423a1_bg.wasm" crossorigin="anonymous" integrity="sha384-dFE7/IChhN/YezNQNncqkZO/JdUaffpFIz+/GCNt4y44gf+Sums4PShXTX9p32Th" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./vectorcraft-web-4fcc8b2396f911d4.js" crossorigin="anonymous" integrity="sha384-J+iKzt293CHa6SEWDOkautpnDKtxUjpv4ZeLOHhsV7c6kxGoVb6CTcmmypebYV2B"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./vectorcraft-web-4fcc8b2396f911d4_bg.wasm" crossorigin="anonymous" integrity="sha384-El8sEJbMN4FMfWSaoiKCZ5xZ2PvDQ1KEUAd+/e0+HmdOIOIipP5vBnk4mOKF4iL2" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="vectorcraft_canvas"></canvas>
   <div id="vectorcraft_loading">Loading VectorCraft&hellip;</div>
