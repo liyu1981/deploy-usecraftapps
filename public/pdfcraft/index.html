@@ -11,8 +11,8 @@
     
     
 <script type="module">
-import init, * as bindings from './pdfcraft-web-cd80501f4d444001.js';
-const wasm = await init({ module_or_path: './pdfcraft-web-cd80501f4d444001_bg.wasm' });
+import init, * as bindings from './pdfcraft-web-4f567adfec4b02d7.js';
+const wasm = await init({ module_or_path: './pdfcraft-web-4f567adfec4b02d7_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -28,7 +28,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
       canvas { width: 100%; height: 100%; display: block; outline: none; }
       @media (prefers-color-scheme: dark) { html, body { background: #19191c; } }
     </style>
-  <link rel="modulepreload" href="./pdfcraft-web-cd80501f4d444001.js" crossorigin="anonymous" integrity="sha384-oC7lJ/Vuiunmrezo6icxSYKPLtNjJoQpi9QjiUg0edtw4Q8t3oha84OR5feetlil"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./pdfcraft-web-cd80501f4d444001_bg.wasm" crossorigin="anonymous" integrity="sha384-ib+UNazavFBAyhPKaqncerV5sRTOlemfduCykkikZIRouF5ng1vtN1s8O3f5jHT1" as="fetch" type="application/wasm">  <meta name="pdfcraft-ocr-worker" content="./pdfcraft-ocr-worker-fb6b347c88aa4e12_loader.js" />
+  <link rel="modulepreload" href="./pdfcraft-web-4f567adfec4b02d7.js" crossorigin="anonymous" integrity="sha384-lp11K9VT76gY1V8lpsK7UlHxjsQ5zVcR4REvSB+jNa+facwyJmZZ5+/jIKE4fOQF"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./pdfcraft-web-4f567adfec4b02d7_bg.wasm" crossorigin="anonymous" integrity="sha384-1fKkWerq4VdKoSCFgKZIRrMpycVomOi+RjrQRTYe7kvnhzOHPRFq5yFZyMlIXgDG" as="fetch" type="application/wasm">  <meta name="pdfcraft-ocr-worker" content="./pdfcraft-ocr-worker-d9a7ea5f70977e3a_loader.js" />
   </head>
   <body>
     <canvas id="pdfcraft"></canvas>
