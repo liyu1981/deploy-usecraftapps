@@ -18,8 +18,8 @@
   <link rel="apple-touch-icon" href="icons/256/ai.storyteller.vectorcraft.png">
   
 <script type="module">
-import init, * as bindings from './vectorcraft-web-4fcc8b2396f911d4.js';
-const wasm = await init({ module_or_path: './vectorcraft-web-4fcc8b2396f911d4_bg.wasm' });
+import init, * as bindings from './vectorcraft-web-122a6d21f7181c48.js';
+const wasm = await init({ module_or_path: './vectorcraft-web-122a6d21f7181c48_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -44,7 +44,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
     #vectorcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
   </style>
-<link rel="modulepreload" href="./vectorcraft-web-4fcc8b2396f911d4.js" crossorigin="anonymous" integrity="sha384-J+iKzt293CHa6SEWDOkautpnDKtxUjpv4ZeLOHhsV7c6kxGoVb6CTcmmypebYV2B"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./vectorcraft-web-4fcc8b2396f911d4_bg.wasm" crossorigin="anonymous" integrity="sha384-El8sEJbMN4FMfWSaoiKCZ5xZ2PvDQ1KEUAd+/e0+HmdOIOIipP5vBnk4mOKF4iL2" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./vectorcraft-web-122a6d21f7181c48.js" crossorigin="anonymous" integrity="sha384-DHzwls3D+nVDXEVvWq3HZk5MBFZ/idk5xy+PhPjHdd0Y065cA4pOvjN+5orsIoOJ"><link rel="modulepreload" href="./snippets/eframe-d31a8450ea12dfc1/inline0.js" crossorigin="anonymous" integrity="sha384-uPZQ72BwgZ4v7Km6+UIFbkDDlt7ShGEsAVEHVN/+wZSGFhItJZB83iKMFQXauTSs"><link rel="preload" href="./vectorcraft-web-122a6d21f7181c48_bg.wasm" crossorigin="anonymous" integrity="sha384-pZJzLz29uVamc3RfZJXiqRymhRRJ5elnwwvTBIXdLyU5YgxqnxH7pCSCNmzaiSCk" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="vectorcraft_canvas"></canvas>
   <div id="vectorcraft_loading">Loading VectorCraft&hellip;</div>
