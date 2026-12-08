@@ -1,0 +1,86 @@
+name: Deploy to Cloudflare Pages
+
+# Cloudflare Pages deploys are manual and tag-exact: pick a release tag and the
+# workflow checks out that tag, builds the site from its pinned upstream
+# releases, and uploads it with Wrangler (Direct Upload).
+#
+# Required repository secrets:
+#   CLOUDFLARE_API_TOKEN   (Account -> Cloudflare Pages: Edit)
+#   CLOUDFLARE_ACCOUNT_ID
+#
+# The Pages project must be a Direct Upload project (no Git integration), so it
+# does not also build automatically on every push.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to deploy (blank = latest tag)'
+        required: false
+        default: ''
+
+concurrency:
+  group: cloudflare-pages-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: ref
+        run: |
+          set -eu
+          requested="${{ github.event.inputs.tag }}"
+          if [ -n "$requested" ]; then
+            tag="$requested"
+          else
+            tag="$(git describe --tags --abbrev=0)"
+          fi
+          head_sha="$(git rev-parse HEAD)"
+          tag_sha="$(git rev-parse -q --verify "refs/tags/$tag^{commit}" || true)"
+          if [ -n "$tag_sha" ] && [ "$tag_sha" != "$head_sha" ]; then
+            echo "checked out $head_sha but tag $tag points at $tag_sha" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Deploying $tag ($head_sha)"
+
+      - name: Restore release archive cache
+        uses: actions/cache@v4
+        with:
+          path: .craft-cache
+          key: craft-cache-${{ hashFiles('.craft-versions') }}
+          restore-keys: craft-cache-
+
+      - name: Build Cloudflare Pages output
+        run: bash prepare-cloudflare.sh
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy workspace/public
+            --project-name use-craft-apps
+            --branch main
+            --commit-dirty=true
+
+      - name: Summary
+        run: |
+          {
+            echo "### Cloudflare Pages deploy"
+            echo ""
+            echo "- Tag: \`${{ steps.ref.outputs.tag }}\`"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Pins: \`.craft-versions\`"
+          } >> "$GITHUB_STEP_SUMMARY"

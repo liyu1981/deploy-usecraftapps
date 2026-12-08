@@ -5,19 +5,20 @@
 node_modules/
 .DS_Store
 
+# Generated site, rebuilt from the pinned upstream releases
+public/
+workspace/
+
+# Release archive cache used by prepare-public.sh / update-crafts.sh
+.craft-cache/
+
 # Update-script temporary directories
-.photocraft-stage.*
-.photocraft-old.*
+.crafts-old.*
+.craft-versions.tmp
+.craft-refs.tmp
 
 # Downloaded release archives
 *.zip
-
-# Update-script temporary files
-.crafts-old.*
-.craft-versions.tmp
-
-# Cloudflare Pages prepared output (derived, not committed)
-workspace/
 
 # Wrangler local state
 .wrangler/

@@ -1,8 +1,15 @@
 name: Build and Publish Docker Image
 
+# Only tagged releases are built (each tag is a pinned, reproducible snapshot).
+# A manual run can rebuild any existing tag.
 on:
   push:
     tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, e.g. vdc2686ed3bfe'
+        required: true
 
 env:
   REGISTRY: ghcr.io
@@ -19,11 +26,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          lfs: true
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
 
-      # Materialise Git LFS assets into public/ (WebAssembly and large part files)
-      - name: Prepare public assets
-        run: bash prepare-public.sh
+      # The release zips are large; reuse them across builds when pins are unchanged.
+      - name: Restore release archive cache
+        uses: actions/cache@v4
+        with:
+          path: .craft-cache
+          key: craft-cache-${{ hashFiles('.craft-versions') }}
+          restore-keys: craft-cache-
 
       # Set up QEMU for multi-platform builds (optional but recommended)
       - name: Set up QEMU
@@ -50,10 +62,12 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=ref,event=tag
+            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
             type=raw,value=latest
 
-      # Build and push Docker image
+      # Build and push Docker image. The Dockerfile builds public/ from the
+      # pinned upstream releases; no binaries are stored in the repository.
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:

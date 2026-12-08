@@ -2,8 +2,10 @@
 #
 # Cron-friendly updater:
 #   1. pulls the latest commit from origin
-#   2. downloads the latest PhotoCraft web release into public/
-#   3. commits and pushes only when the release actually changed
+#   2. refreshes the pinned upstream release tags (.craft-versions/.craft-refs)
+#   3. commits, tags and pushes only when a pinned release actually changed
+#
+# No large binaries are stored in git; public/ is generated at build time.
 #
 # Intended for a crontab entry such as:
 #   0 4 * * * /home/yli/deploy-photocraftweb/cron-update.sh >> /home/yli/photocraft-update.log 2>&1
@@ -13,7 +15,6 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-VERSION_FILE="$ROOT_DIR/.craft-versions"
 cd "$ROOT_DIR"
 
 log() { printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
@@ -49,43 +50,31 @@ else
   log "origin/$BRANCH does not exist yet; skipping pull"
 fi
 
-read_meta() {
-  if [[ -f "$VERSION_FILE" ]]; then
-    sed '/^updated=/d' "$VERSION_FILE"
-  fi
-}
-OLD_META="$(read_meta)"
-
 log "Checking for new Craft releases"
-"$ROOT_DIR/update-crafts.sh"
+"$ROOT_DIR/update-crafts.sh" --update
 
-# The update script always refreshes the "updated" timestamp. If the release
-# metadata is unchanged, restore the old file so cron does not commit daily.
-if [[ "$(read_meta)" == "$OLD_META" ]]; then
-  git checkout -- "$VERSION_FILE" 2>/dev/null || true
+# update-crafts.sh --update commits and tags internally when a pin changed.
+# This fallback stages any leftover metadata (e.g. a new app in crafts.txt) and
+# makes sure a commit/tag that failed to push is retried here.
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  git add -A -- .craft-versions .craft-refs crafts.txt assets
+  if ! git diff --cached --quiet; then
+    log "Committing Craft apps update"
+    git commit -m "Update Craft apps web"
+  fi
 fi
 
-if [[ -z "$(git status --porcelain --untracked-files=no)" ]]; then
-  log "Already up to date; nothing to commit."
+if git rev-parse --verify --quiet "origin/$BRANCH" >/dev/null \
+   && [[ -z "$(git rev-list "origin/$BRANCH..HEAD")" ]]; then
+  log "Already up to date; nothing to push."
   exit 0
 fi
 
-git lfs install --local >/dev/null 2>&1 || true
-git add -A -- public .craft-versions
-git add --renormalize -- public
-if git diff --cached --quiet; then
-  log "Already up to date; nothing to commit."
-  exit 0
-fi
-
-log "Committing Craft apps update"
-git commit -m "Update Craft apps web"
-
-log "Pushing to origin/$BRANCH"
-if ! git push origin "$BRANCH"; then
+log "Pushing to origin/$BRANCH (including tags)"
+if ! git push --follow-tags origin "$BRANCH"; then
   log "Push rejected; rebasing on origin/$BRANCH and retrying once"
   git pull --rebase origin "$BRANCH"
-  git push origin "$BRANCH"
+  git push --follow-tags origin "$BRANCH"
 fi
 
 log "Update complete: Craft apps pushed to origin/$BRANCH"

@@ -13,7 +13,8 @@ Class A/B operation caps and no extra cost.
 
 ## Current state
 
-- `prepare-public.sh` materialises Git LFS objects into `public/`.
+- `prepare-public.sh` builds `public/` from the pinned upstream releases
+  (`.craft-versions`); no binaries are stored in git.
 - Most apps load one `*_bg.wasm` directly from `index.html`.
 - `photocraft` already uses an upstream "parts" scheme
   (`app/parts.txt` + `app/*.part-*`, assembled by its boot module).
@@ -41,9 +42,9 @@ Files currently above the 25 MB limit are all `*_bg.wasm`:
 
 ## Strategy
 
-0. **Keep the repository clean:** all Cloudflare-specific prepared output goes
-   into the gitignored `workspace/` folder; source `public/` stays committed
-   and untouched.
+0. **Keep the repository clean:** both `public/` and the Cloudflare-specific
+   prepared output (`workspace/`) are gitignored; only pinned release metadata
+   is committed.
 1. **Build-time split only oversized `*_bg.wasm`** into `<= 20 MB` chunks.
 2. **Keep the original filename as a virtual URL** by intercepting `fetch`
    in a tiny bootstrap module: when the app requests `.../foo_bg.wasm`, the
@@ -60,7 +61,7 @@ Files currently above the 25 MB limit are all `*_bg.wasm`:
 
 Add a `prepare-cloudflare.sh` that builds into a gitignored output folder:
 
-1. Runs `prepare-public.sh` (Git LFS materialisation) into `public/` — unchanged.
+1. Runs `prepare-public.sh` (downloads the pinned releases) into `public/`.
 2. Copies `public/` to `workspace/public/` (the Cloudflare build output).
 3. For every `workspace/public/**/*_bg.wasm` larger than the threshold (20 MiB):
    - Split with `split -b 20971520 -d -a 3 <file> <file>.`
@@ -142,10 +143,18 @@ Generated root `_headers` should include:
 Chunks are immutable because their names embed the WASM content hash.
 Manifests and the bootstrap are `no-cache` so updates propagate.
 
-### Git LFS
+### Release sources
 
-Unchanged: Cloudflare build still runs LFS materialisation first. Split
-artifacts are derived build outputs and are **not** committed.
+No Git LFS is involved. `prepare-public.sh` downloads the releases pinned in
+`.craft-versions` and verifies their SHA-256. Split artifacts are derived build
+outputs and are **not** committed.
+
+### Deploy trigger
+
+Cloudflare Pages uses a **Direct Upload** project driven by
+`.github/workflows/deploy-cloudflare.yml` (`workflow_dispatch` with a release
+tag). This keeps production deploys tag-exact and manual; the project must not
+be connected to Git, otherwise it would also rebuild on every push.
 
 ## Phase 4 — Update flow integration
 
@@ -207,10 +216,11 @@ chunks from precaching. Plan to test SW behaviour specifically.
 
 Implemented (see repository files):
 
-- `prepare-cloudflare.sh` — materialises LFS, copies to gitignored `workspace/public/`,
-  splits `*_bg.wasm` over 20 MiB, writes `.manifest` files, removes originals,
-  injects bootstrap, strips WASM preload links, patches `sw.js`, writes `_headers`,
-  validates no file > 25 MB.
+- `prepare-cloudflare.sh` — builds from the pinned releases, copies to gitignored
+  `workspace/public/`, splits `*_bg.wasm` over 20 MiB, writes `.manifest` files,
+  removes originals, injects bootstrap, strips WASM preload links, patches `sw.js`,
+  writes `_headers`, validates no file > 25 MB.
+- `.github/workflows/deploy-cloudflare.yml` — manual, tag-exact Direct Upload deploy.
 - `scripts/stitch-bootstrap.js` — client-side sequential byte-stitching bootstrap.
 - `wrangler.toml` — build output set to `workspace/public`.
 - `README.md` — Cloudflare Pages section updated.

@@ -1,8 +1,17 @@
+# Generated at build time by prepare-public.sh
+public
+workspace
+
+# NOTE: .craft-cache is intentionally kept in the build context so CI can
+# restore it with actions/cache and avoid re-downloading the release zips.
+
+# Repo metadata not needed inside the build context
 .git
 .gitattributes
 .gitignore
 .github
-workspace
+.vercel
 node_modules
+docs
 *.log
 .DS_Store

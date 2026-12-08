@@ -2,8 +2,11 @@ name = "use-craft-apps"
 pages_build_output_dir = "workspace/public"
 compatibility_date = "2026-10-26"
 
-# Cloudflare Pages build settings (set in dashboard or via Wrangler):
-#   Build command: bash prepare-cloudflare.sh
-#   Build output directory: workspace/public
-# prepare-cloudflare.sh materializes LFS assets, splits oversized WASM, and
-# installs the client-side stitching bootstrap.
+# Cloudflare Pages is a Direct Upload project, deployed tag-by-tag by
+# .github/workflows/deploy-cloudflare.yml (manual workflow_dispatch):
+#   bash prepare-cloudflare.sh   ->  workspace/public
+#   wrangler pages deploy workspace/public --project-name use-craft-apps
+#
+# prepare-cloudflare.sh builds from the pinned upstream releases, splits
+# oversized WASM, and installs the client-side stitching bootstrap.
+# Nothing binary is stored in git.

@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 #
-# Download the latest web releases for every Craft app and rebuild ./public.
-# Pass an app slug and/or tag to pin one app, e.g.:
+# Materialise ./public from pinned upstream web releases, or refresh the pins.
 #
-#   ./update-crafts.sh                       # latest upstream releases
-#   ./update-crafts.sh photocraft v0.16.0    # pin PhotoCraft, others latest
-#   ./update-crafts.sh --force               # re-download all apps even when versions are unchanged
+#   ./update-crafts.sh --build              # build public/ from .craft-versions (CI/deploy)
+#   ./update-crafts.sh                      # pin latest upstream releases, then build
+#   ./update-crafts.sh --no-push            # pin + build without commit/tag/push
+#   ./update-crafts.sh photocraft v0.16.0   # pin PhotoCraft, others latest
+#   ./update-crafts.sh --force              # ignore caches / re-download everything
 #
 # The upstream repositories are https://github.com/storytold/<app>.
 # No build tools are required: each release zip already contains a static site.
+#
+# Large binaries never enter git: only the pinned tag + checksum (.craft-versions)
+# and the upstream commit (.craft-refs) are tracked; public/ is generated.
 
 set -Eeuo pipefail
 
@@ -24,6 +28,12 @@ app_owner() {
 CONFIG_FILE="$ROOT_DIR/crafts.txt"
 PUBLIC_DIR="$ROOT_DIR/public"
 VERSIONS_FILE="$ROOT_DIR/.craft-versions"
+REFS_FILE="$ROOT_DIR/.craft-refs"
+ASSETS_DIR="$ROOT_DIR/assets"
+CACHE_DIR="${CRAFT_CACHE_DIR:-$ROOT_DIR/.craft-cache}"
+MODE="update"
+FORCE=false
+NOPUSH=false
 OLD_VERSIONS=""
 if [[ -f "$VERSIONS_FILE" ]]; then
   OLD_VERSIONS="$(cat "$VERSIONS_FILE")"
@@ -32,43 +42,86 @@ log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Parse options up front: --build selects the pinned/offline mode used by all
+# deploy targets; the default refreshes the pins from upstream releases.
+POSITIONAL=()
+for arg in "$@"; do
+  case "$arg" in
+    --build) MODE="build" ;;
+    --update) MODE="update" ;;
+    -f|--force) FORCE=true ;;
+    --no-push) NOPUSH=true ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option: $arg (valid: --build, --update, -f/--force, --no-push)" ;;
+    *) POSITIONAL+=("$arg") ;;
+  esac
+done
+if (( ${#POSITIONAL[@]} > 2 )); then
+  die "too many arguments (usage: $0 [--build|--update] [-f|--force] [--no-push] [app-slug] [tag])"
+fi
+PIN_APP="${POSITIONAL[0]:-}"
+PIN_TAG="${POSITIONAL[1]:-}"
+if [[ -n "$PIN_APP" ]]; then
+  [[ "$PIN_APP" =~ ^[a-z0-9-]+$ ]] || die "invalid app slug: $PIN_APP"
+  [[ "$MODE" == "build" ]] && die "an app slug can only be pinned in --update mode"
+fi
+if [[ -n "$PIN_TAG" ]]; then
+  [[ "$PIN_TAG" =~ ^v[0-9] ]] || die "release tag must look like v0.16.0 (got: $PIN_TAG)"
+fi
+if $FORCE; then
+  log "Force requested; ignoring caches and re-downloading"
+fi
+
 APP_COUNT_WORDS=(Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven
   Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen Twenty)
 
-# Store the large web binaries (WebAssembly and split parts) in Git LFS.
+# Read the pinned release metadata written by --update.
 #
-# ./public is replaced wholesale on every update, so a plain `git add` already
-# runs the LFS clean filter for new files.  Files that were previously
-# committed as raw bytes, or whose stat cache makes Git think they are
-# unchanged, are only converted by `git add --renormalize`.  Run both and then
-# verify that the staged blobs really are LFS pointers.
-ensure_lfs_public() {
-  git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
-  if ! command -v git-lfs >/dev/null 2>&1; then
-    warn "git-lfs is not installed; large web binaries will not be stored in Git LFS"
-    return 0
-  fi
-  git -C "$ROOT_DIR" lfs install --local >/dev/null 2>&1 || true
-  git -C "$ROOT_DIR" add -A -- public >/dev/null 2>&1 || true
-  git -C "$ROOT_DIR" add --renormalize -- public >/dev/null 2>&1 || true
+# .craft-versions lines look like: slug=v1.2.3 sha256=<hex|unavailable>
+# .craft-refs     lines look like: slug=v1.2.3 ref=<upstream commit>
+pin_line() {
+  [[ -f "$VERSIONS_FILE" ]] || return 1
+  grep -E "^${1}=" "$VERSIONS_FILE" 2>/dev/null | head -n 1
+}
 
-  local f blob_size raw=0
-  while IFS= read -r -d '' f; do
-    case "$f" in
-      *.wasm|*.part-*) ;;
-      *) continue ;;
-    esac
-    blob_size="$(git -C "$ROOT_DIR" cat-file -s ":$f" 2>/dev/null || printf '0')"
-    # LFS pointers are ~130 bytes; anything larger is the raw binary.
-    if [[ "$blob_size" =~ ^[0-9]+$ ]] && (( blob_size > 1024 )); then
-      warn "large binary is not a Git LFS pointer: $f ($blob_size bytes)"
-      raw=1
-    fi
-  done < <(git -C "$ROOT_DIR" ls-files -z -- public)
-  if (( raw )); then
-    warn "run 'git lfs migrate import --include=\"*.wasm,*.part-*\"' to convert history, then retry"
+pin_tag() {
+  local line
+  line="$(pin_line "$1")" || return 1
+  [[ -n "$line" ]] || return 1
+  line="${line#*=}"
+  printf '%s' "${line%% *}"
+}
+
+pin_sha() {
+  local line
+  line="$(pin_line "$1")" || return 1
+  [[ -n "$line" ]] || return 1
+  line="${line##*sha256=}"
+  printf '%s' "${line%% *}"
+}
+
+pin_ref() {
+  [[ -f "$REFS_FILE" ]] || return 1
+  local line
+  line="$(grep -E "^${1}=" "$REFS_FILE" 2>/dev/null | head -n 1)" || return 1
+  [[ -n "$line" ]] || return 1
+  line="${line##*ref=}"
+  printf '%s' "${line%% *}"
+}
+
+# One download cache entry per release; gitignored and reused across builds.
+cache_file_for() {
+  printf '%s/%s-%s.zip' "$CACHE_DIR" "$1" "$2"
+}
+
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    printf ''
   fi
-  return 0
 }
 
 for cmd in curl unzip find cp mv rm mkdir grep sed python3 patch; do
@@ -76,9 +129,13 @@ for cmd in curl unzip find cp mv rm mkdir grep sed python3 patch; do
 done
 
 [[ -f "$CONFIG_FILE" ]] || die "missing app list: $CONFIG_FILE"
+if [[ "$MODE" == "build" ]]; then
+  [[ -f "$VERSIONS_FILE" ]] || die "missing $VERSIONS_FILE; run ./update-crafts.sh --update first"
+fi
 
 # Auto-add any new apps published on getartcraft.com/apps to crafts.txt.
-if command -v python3 >/dev/null 2>&1; then
+# Only in --update mode: --build must be hermetic and must not rewrite metadata.
+if [[ "$MODE" == "update" ]] && command -v python3 >/dev/null 2>&1; then
   python3 - "$CONFIG_FILE" <<'PY'
 import html, re, sys, urllib.request
 config_path = sys.argv[1]
@@ -140,32 +197,6 @@ for slug in remote_slugs:
 if not added and not remote_slugs:
     pass
 PY
-fi
-
-# Optional --force/-f flag (anywhere in the arguments) skips the "already up to
-# date" check so every app is downloaded and staged again.
-FORCE=false
-POSITIONAL=()
-for arg in "$@"; do
-  case "$arg" in
-    -f|--force) FORCE=true ;;
-    -*) die "unknown option: $arg (valid options: -f, --force)" ;;
-    *) POSITIONAL+=("$arg") ;;
-  esac
-done
-if (( ${#POSITIONAL[@]} > 2 )); then
-  die "too many arguments (usage: $0 [-f|--force] [app-slug] [tag])"
-fi
-PIN_APP="${POSITIONAL[0]:-}"
-PIN_TAG="${POSITIONAL[1]:-}"
-if $FORCE; then
-  log "Force requested; re-downloading all apps"
-fi
-if [[ -n "$PIN_APP" ]]; then
-  [[ "$PIN_APP" =~ ^[a-z0-9-]+$ ]] || die "invalid app slug: $PIN_APP"
-fi
-if [[ -n "$PIN_TAG" ]]; then
-  [[ "$PIN_TAG" =~ ^v[0-9] ]] || die "release tag must look like v0.16.0 (got: $PIN_TAG)"
 fi
 
 SLUGS=()
@@ -251,33 +282,43 @@ resolve_tag() {
   printf '%s' "$tag"
 }
 
+# Resolve the upstream commit a release tag points at (for provenance only).
+resolve_ref() {
+  local slug="$1" tag="$2" owner url peeled=""
+  owner="$(app_owner "$slug")"
+  url="https://github.com/$owner/$slug"
+  command -v git >/dev/null 2>&1 || { printf 'unknown'; return 0; }
+  peeled="$(git ls-remote --tags "$url" "refs/tags/$tag^{}" 2>/dev/null | awk 'NR==1{print $1}')"
+  if [[ -z "$peeled" ]]; then
+    peeled="$(git ls-remote --tags "$url" "refs/tags/$tag" 2>/dev/null | awk 'NR==1{print $1}')"
+  fi
+  printf '%s' "${peeled:-unknown}"
+}
+
 # Icons and hero images come from the ArtCraft site, not from the release zip,
-# so fetch them even for apps that do not have a web build yet.
+# so fetch them even for apps that do not have a web build yet.  The small
+# images are committed under ./assets and copied into the generated site.
 fetch_app_media() {
-  local slug="$1"
+  local slug="$1" target="$2"
+  mkdir -p "$target/icons" "$target/images/apps/$slug"
   if [[ "$slug" == "solidcraft" ]]; then
-    if curl -fsSL --retry 2 -o "$STAGE_PUBLIC/icons/$slug.svg" \
+    if ! curl -fsSL --retry 2 -o "$target/icons/$slug.svg" \
         "https://solidcraft.io/brand/solidcraft.svg" 2>/dev/null; then
-      :
-    else
       warn "could not download icon for $slug"
-      rm -f "$STAGE_PUBLIC/icons/$slug.svg"
+      rm -f "$target/icons/$slug.svg"
     fi
   else
-    if curl -fsSL --retry 2 -o "$STAGE_PUBLIC/icons/$slug.webp" \
+    if ! curl -fsSL --retry 2 -o "$target/icons/$slug.webp" \
         "https://getartcraft.com/images/apps/$slug/icon.webp" 2>/dev/null; then
-      :
-    else
       warn "could not download icon for $slug"
-      rm -f "$STAGE_PUBLIC/icons/$slug.webp"
+      rm -f "$target/icons/$slug.webp"
     fi
   fi
 
   if [[ "$slug" != "solidcraft" ]]; then
-    mkdir -p "$STAGE_PUBLIC/images/apps/$slug"
     local hero_ok=false hero_name
     for hero_name in hero.webp color.webp; do
-      if curl -fsSL --retry 2 -o "$STAGE_PUBLIC/images/apps/$slug/hero.webp" \
+      if curl -fsSL --retry 2 -o "$target/images/apps/$slug/hero.webp" \
           "https://getartcraft.com/images/apps/$slug/$hero_name" 2>/dev/null; then
         hero_ok=true
         break
@@ -285,21 +326,18 @@ fetch_app_media() {
     done
     if ! $hero_ok; then
       warn "could not download hero image for $slug"
-      rm -f "$STAGE_PUBLIC/images/apps/$slug/hero.webp"
-      rmdir "$STAGE_PUBLIC/images/apps/$slug" 2>/dev/null || true
+      rm -f "$target/images/apps/$slug/hero.webp"
     fi
   else
-    mkdir -p "$STAGE_PUBLIC/images/apps/$slug"
-    if ! curl -fsSL --retry 2 -o "$STAGE_PUBLIC/images/apps/$slug/hero.jpg" \
+    if ! curl -fsSL --retry 2 -o "$target/images/apps/$slug/hero.jpg" \
         "https://solidcraft.io/media/enclosure-poster.jpg" 2>/dev/null; then
       warn "could not download hero image for $slug"
-      rm -f "$STAGE_PUBLIC/images/apps/$slug/hero.jpg"
-      rmdir "$STAGE_PUBLIC/images/apps/$slug" 2>/dev/null || true
+      rm -f "$target/images/apps/$slug/hero.jpg"
     fi
   fi
 }
 
-if ! $FORCE && [[ -z "$PIN_APP" && -f "$VERSIONS_FILE" ]]; then
+if [[ "$MODE" == "update" ]] && ! $FORCE && [[ -z "$PIN_APP" && -f "$VERSIONS_FILE" ]]; then
   log "Checking for new releases"
   ALL_CURRENT=true
   for i in "${!SLUGS[@]}"; do
@@ -315,65 +353,132 @@ if ! $FORCE && [[ -z "$PIN_APP" && -f "$VERSIONS_FILE" ]]; then
   fi
 fi
 
+if [[ "$MODE" == "update" ]]; then
+  log "Refreshing app icons and hero images in assets/"
+  for i in "${!SLUGS[@]}"; do
+    fetch_app_media "${SLUGS[$i]}" "$ASSETS_DIR"
+  done
+fi
+
 META_LINES=()
+REF_LINES=()
 
 for i in "${!SLUGS[@]}"; do
   slug="${SLUGS[$i]}"
-  name="${NAMES[$i]}"
-  fetch_app_media "$slug"
+  OWNER="$(app_owner "$slug")"
 
-  if [[ -n "$PIN_APP" && "$slug" == "$PIN_APP" && -n "$PIN_TAG" ]]; then
-    TAG="$PIN_TAG"
+  if [[ "$MODE" == "build" ]]; then
+    if ! TAG="$(pin_tag "$slug")" || [[ -z "$TAG" ]]; then
+      warn "[$slug] no pinned release in $VERSIONS_FILE; keeping its web build disabled"
+      TAGS[$i]=""
+      continue
+    fi
+    SHA="$(pin_sha "$slug" || printf 'unknown')"
+    [[ -n "$SHA" ]] || SHA="unknown"
+    if [[ "$SHA" == "unavailable" ]]; then
+      log "[$slug] pinned $TAG has no web release; keeping it disabled"
+      TAGS[$i]="$TAG"
+      continue
+    fi
   else
-    TAG="$(resolve_tag "$slug")"
+    if [[ -n "$PIN_APP" && "$slug" == "$PIN_APP" && -n "$PIN_TAG" ]]; then
+      TAG="$PIN_TAG"
+    else
+      TAG="$(resolve_tag "$slug")"
+    fi
+    SHA="unknown"
   fi
 
   VERSION="${TAG#v}"
   ASSET="${slug}-web-${VERSION}.zip"
-  OWNER="$(app_owner "$slug")"
   BASE_URL="https://github.com/$OWNER/$slug/releases/download/$TAG"
+  CACHE_ZIP="$(cache_file_for "$slug" "$TAG")"
+  mkdir -p "$CACHE_DIR"
+  DOWNLOADED=false
 
-  log "[$slug] Downloading $ASSET ($TAG)"
-  if ! curl -fL --retry 3 --retry-delay 2 --progress-bar \
-      -o "$STAGE_TMP/$ASSET" "$BASE_URL/$ASSET"; then
-    rm -f "$STAGE_TMP/$ASSET"
-    TAGS[$i]="$TAG"
-    # A missing web asset (404) means the app ships native builds only.
-    # Record it as unavailable so cron does not retry on every run; when a
-    # web build is published in a later release the tag changes and we retry.
-    asset_status="$(curl -sSIL -o /dev/null -w '%{http_code}' --max-time 30 \
-      "$BASE_URL/$ASSET" 2>/dev/null || printf '000')"
-    if [[ "$asset_status" == "404" ]]; then
-      log "[$slug] No web release asset $ASSET yet; disabling its web link"
-      META_LINES+=("$slug=$TAG sha256=unavailable")
+  # Reuse a previously downloaded archive when it matches the pinned checksum.
+  if ! $FORCE && [[ -f "$CACHE_ZIP" ]]; then
+    cached_sha="$(sha256_file "$CACHE_ZIP")"
+    if [[ -z "$cached_sha" || "$SHA" == "unknown" || "$cached_sha" == "$SHA" ]]; then
+      log "[$slug] Using cached $ASSET ($TAG)"
+      cp "$CACHE_ZIP" "$STAGE_TMP/$ASSET"
     else
-      warn "download failed for $slug (HTTP $asset_status); skipping this app"
+      warn "[$slug] cached $ASSET does not match the pin; downloading it again"
     fi
-    continue
   fi
 
-  SHA256="unknown"
-  if curl -fsSL --retry 3 -o "$STAGE_TMP/SHA256SUMS.txt" \
-      "$BASE_URL/SHA256SUMS.txt" 2>/dev/null; then
-    CHECKSUM_LINE="$(grep -E "[[:space:]]${ASSET//./\\.}\$" \
-      "$STAGE_TMP/SHA256SUMS.txt" | head -n 1 || true)"
-    if [[ -n "$CHECKSUM_LINE" ]]; then
-      if command -v sha256sum >/dev/null 2>&1; then
-        (cd "$STAGE_TMP" && printf '%s\n' "$CHECKSUM_LINE" | sha256sum -c -) \
-          || die "SHA-256 verification failed for $slug $ASSET"
-      elif command -v shasum >/dev/null 2>&1; then
-        (cd "$STAGE_TMP" && printf '%s\n' "$CHECKSUM_LINE" | shasum -a 256 -c -) \
-          || die "SHA-256 verification failed for $slug $ASSET"
+  if [[ ! -f "$STAGE_TMP/$ASSET" ]]; then
+    log "[$slug] Downloading $ASSET ($TAG)"
+    DOWNLOADED=true
+    if ! curl -fL --retry 3 --retry-delay 2 --progress-bar \
+        -o "$STAGE_TMP/$ASSET" "$BASE_URL/$ASSET"; then
+      rm -f "$STAGE_TMP/$ASSET"
+      TAGS[$i]="$TAG"
+      # A missing web asset (404) means the app ships native builds only.
+      # Record it as unavailable so cron does not retry on every run; when a
+      # web build is published in a later release the tag changes and we retry.
+      asset_status="$(curl -sSIL -o /dev/null -w '%{http_code}' --max-time 30 \
+        "$BASE_URL/$ASSET" 2>/dev/null || printf '000')"
+      if [[ "$asset_status" == "404" ]]; then
+        if [[ "$MODE" == "build" ]]; then
+          warn "[$slug] pinned web release $ASSET is gone (HTTP 404); disabling its web link"
+        else
+          log "[$slug] No web release asset $ASSET yet; disabling its web link"
+        fi
+        if [[ "$MODE" == "update" ]]; then
+          META_LINES+=("$slug=$TAG sha256=unavailable")
+          REF_LINES+=("$slug=$TAG ref=$(resolve_ref "$slug" "$TAG")")
+        fi
       else
-        warn "neither sha256sum nor shasum found; skipping checksum verification for $slug"
+        if [[ "$MODE" == "build" ]]; then
+          die "[$slug] download failed (HTTP $asset_status): $BASE_URL/$ASSET"
+        fi
+        warn "download failed for $slug (HTTP $asset_status); keeping the previous pin"
+        old_line="$(pin_line "$slug" || true)"
+        [[ -n "$old_line" ]] && META_LINES+=("$old_line")
       fi
-      SHA256="${CHECKSUM_LINE%% *}"
+      continue
+    fi
+  fi
+
+  ACTUAL_SHA="$(sha256_file "$STAGE_TMP/$ASSET")"
+  if [[ "$MODE" == "update" ]]; then
+    SHA256="unknown"
+    if curl -fsSL --retry 3 -o "$STAGE_TMP/SHA256SUMS.txt" \
+        "$BASE_URL/SHA256SUMS.txt" 2>/dev/null; then
+      CHECKSUM_LINE="$(grep -E "[[:space:]]${ASSET//./\\.}\$" \
+        "$STAGE_TMP/SHA256SUMS.txt" | head -n 1 || true)"
+      if [[ -n "$CHECKSUM_LINE" ]]; then
+        EXPECTED="${CHECKSUM_LINE%% *}"
+        if [[ -n "$ACTUAL_SHA" && "$EXPECTED" != "$ACTUAL_SHA" ]]; then
+          die "SHA-256 verification failed for $slug $ASSET (expected $EXPECTED, got $ACTUAL_SHA)"
+        fi
+        SHA256="$EXPECTED"
+      else
+        warn "no checksum for $ASSET in SHA256SUMS.txt; using the downloaded hash for $slug"
+        SHA256="$ACTUAL_SHA"
+      fi
     else
-      warn "no checksum for $ASSET in SHA256SUMS.txt; skipping verification for $slug"
+      warn "SHA256SUMS.txt not available for $slug; using the downloaded hash"
+      SHA256="$ACTUAL_SHA"
     fi
   else
-    warn "SHA256SUMS.txt not available for $slug; skipping checksum verification"
+    if [[ -n "$SHA" && "$SHA" != "unknown" && -n "$ACTUAL_SHA" && "$ACTUAL_SHA" != "$SHA" ]]; then
+      die "[$slug] checksum mismatch for $ASSET: pinned $SHA, got $ACTUAL_SHA (upstream asset replaced?)"
+    fi
+    SHA256="$SHA"
+    [[ "$SHA256" == "unknown" ]] && SHA256="$ACTUAL_SHA"
   fi
+
+  if $DOWNLOADED; then
+    cp "$STAGE_TMP/$ASSET" "$CACHE_ZIP" 2>/dev/null || true
+  fi
+
+  if [[ "$MODE" == "update" ]]; then
+    META_LINES+=("$slug=$TAG sha256=$SHA256")
+    REF_LINES+=("$slug=$TAG ref=$(resolve_ref "$slug" "$TAG")")
+  fi
+  TAGS[$i]="$TAG"
 
   log "[$slug] Extracting release"
   rm -rf "$STAGE_TMP/extract"
@@ -428,11 +533,19 @@ open(p, "w").write(s)
 PY2
   fi
 
-  META_LINES+=("$slug=$TAG sha256=$SHA256")
-  TAGS[$i]="$TAG"
   WEB_OK[$i]=1
   rm -f "$STAGE_TMP/$ASSET" "$STAGE_TMP/SHA256SUMS.txt"
 done
+
+# Copy the committed icons/heroes into the generated site.
+if [[ -d "$ASSETS_DIR" ]]; then
+  if [[ -d "$ASSETS_DIR/icons" ]]; then
+    cp -a "$ASSETS_DIR/icons" "$STAGE_PUBLIC/" 2>/dev/null || true
+  fi
+  if [[ -d "$ASSETS_DIR/images" ]]; then
+    cp -a "$ASSETS_DIR/images" "$STAGE_PUBLIC/" 2>/dev/null || true
+  fi
+fi
 
 # Generate landing page.
 log "Generating landing page"
@@ -714,7 +827,7 @@ HTML
     Craft Apps web builds, auto-updated from GitHub releases.
     &nbsp;·&nbsp;
     Deployed with
-    <a href="https://github.com/liyu1981/deploy-photocraftweb" target="_blank" rel="noopener">github.com/liyu1981/deploy-photocraftweb</a>
+    <a href="https://github.com/liyu1981/deploy-usecraftapps" target="_blank" rel="noopener">github.com/liyu1981/deploy-usecraftapps</a>
   </footer>
   </div>
   <script>
@@ -780,8 +893,11 @@ cat > "$HEADERS_FILE" <<'HEADERS'
   Cache-Control: no-cache
 HEADERS
 
-# Write version metadata.
-printf '%s\n' "${META_LINES[@]}" > "$VERSIONS_FILE.tmp"
+# Write version metadata (only --update writes pins; --build never mutates them).
+if [[ "$MODE" == "update" ]]; then
+  printf '%s\n' "${META_LINES[@]}" > "$VERSIONS_FILE.tmp"
+  printf '%s\n' "${REF_LINES[@]}" > "$REFS_FILE.tmp"
+fi
 
 if [[ -e "$PUBLIC_DIR" && ! -d "$PUBLIC_DIR" ]]; then
   die "$PUBLIC_DIR exists but is not a directory"
@@ -799,17 +915,18 @@ if ! mv "$STAGE_PUBLIC" "$PUBLIC_DIR"; then
   die "could not move the new site into $PUBLIC_DIR"
 fi
 STAGE_PUBLIC=""
-mv "$VERSIONS_FILE.tmp" "$VERSIONS_FILE"
+if [[ "$MODE" == "update" ]]; then
+  mv "$VERSIONS_FILE.tmp" "$VERSIONS_FILE"
+  mv "$REFS_FILE.tmp" "$REFS_FILE"
+fi
 if [[ -n "$OLD_DIR" ]]; then
   rm -rf "$OLD_DIR"
 fi
 OLD_DIR=""
 
-# Make sure the freshly downloaded .wasm / .part-* files are staged as LFS
-# pointers, and convert any that are still raw bytes in the index.
-if git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  log "Storing large web binaries in Git LFS"
-  ensure_lfs_public
+if [[ "$MODE" == "build" ]]; then
+  log "Built $PUBLIC_DIR from the pinned releases in $VERSIONS_FILE"
+  exit 0
 fi
 
 NEW_VERSIONS="$(cat "$VERSIONS_FILE")"
@@ -820,13 +937,24 @@ fi
 
 RELEASE_TAG=""
 if $BUMPED; then
-  RELEASE_TAG="v$(sha256sum "$VERSIONS_FILE" | awk '{print $1}' | cut -c1-12)"
+  RELEASE_TAG="v$(sha256_file "$VERSIONS_FILE" | cut -c1-12)"
   log "Craft app version(s) changed; release tag: $RELEASE_TAG"
+fi
+
+if $NOPUSH; then
+  log "Pins recorded in $VERSIONS_FILE and $REFS_FILE (not committing or pushing)"
+  printf '\nNext steps:\n'
+  printf '  git add .craft-versions .craft-refs crafts.txt assets\n'
+  printf '  git commit -m "Update Craft apps web"\n'
+  printf '  git tag %s && git push --follow-tags\n' "${RELEASE_TAG:-v<tag>}"
+  exit 0
+fi
+
+if $BUMPED; then
   if git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if git -C "$ROOT_DIR" remote get-url origin >/dev/null 2>&1; then
       ( cd "$ROOT_DIR" && \
-        git add -A -- public .craft-versions crafts.txt 2>/dev/null || true; \
-        git add --renormalize -- public 2>/dev/null || true; \
+        git add -A -- crafts.txt .craft-versions .craft-refs assets 2>/dev/null || true; \
         if ! git diff --cached --quiet 2>/dev/null; then \
           git commit -m "Update Craft apps web" >/dev/null 2>&1 || true; \
         fi; \
@@ -843,9 +971,4 @@ if $BUMPED; then
 fi
 
 log "All Craft apps are now in public/"
-log "Recorded release details in .craft-versions"
-printf '\nNext steps:\n'
-printf '  git add -A public .craft-versions crafts.txt\n'
-printf '  git add --renormalize public   # keep *.wasm / *.part-* as Git LFS pointers\n'
-printf '  git commit -m "Update Craft apps web"\n'
-printf '  git push    # also uploads LFS objects; Vercel redeploys automatically\n'
+log "Recorded release details in .craft-versions (.craft-refs holds the upstream commits)"

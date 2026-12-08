@@ -2,7 +2,7 @@
 #
 # Prepare a Cloudflare Pages deployment in workspace/public/.
 #
-# 1. Materialise Git LFS assets via prepare-public.sh (into public/).
+# 1. Build public/ from the pinned upstream releases (prepare-public.sh).
 # 2. Copy public/ into the gitignored workspace/public/ output folder.
 # 3. Split any *_bg.wasm above 20 MiB into <= 20 MiB chunks.
 # 4. Install the client-side stitching bootstrap and patch index.html.

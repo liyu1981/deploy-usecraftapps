@@ -17,9 +17,10 @@ releases and ready to self host or deploy on cloud (Vercel, Netlify, Cloudflare 
 > repository whenever any craft app is updated — so you always have a tagged, reproducible
 > snapshot to deploy or roll back to.
 
-Each craft app's web build runs entirely in the browser (WebAssembly), so there is no
-backend, database, or build step. Vercel only has to serve the files in `public/`. The
-landing page at `/` links to each app under its own subfolder (e.g. `/photocraft/`).
+No large binaries are stored in git. Each app is pinned to an upstream release
+tag plus the archive's SHA-256 in `.craft-versions`; `prepare-public.sh` downloads,
+verifies and extracts those exact releases into the generated `public/` folder, so
+builds are reproducible and the repository stays small.
 
 ## Contents
 
@@ -39,16 +40,19 @@ landing page at `/` links to each app under its own subfolder (e.g. `/photocraft
 
 ## Self-hosting
 
-Large binaries are stored with [Git LFS](https://git-lfs.com). After cloning, materialise
-them and serve the resulting `public/` folder:
+This repository tracks only the pinned upstream release tags and checksums. The web
+binaries are downloaded from the official GitHub releases at build time, never stored
+in git. After cloning, build and serve `public/`:
 
 ```sh
 git clone https://github.com/liyu1981/deploy-usecraftapps.git
 cd deploy-usecraftapps
-./prepare-public.sh          # pulls LFS objects into public/
+./prepare-public.sh          # downloads the pinned releases into public/
 ```
 
-`public/` is now a complete static site. Point any HTTP server at it.
+`public/` is now a complete static site. Point any HTTP server at it. The first
+run downloads roughly 550 MB of release archives (cached in `.craft-cache/` for
+later builds).
 
 ### Host with Apache or nginx
 
@@ -124,11 +128,11 @@ docker run --rm -p 8080:80 ghcr.io/liyu1981/deploy-usecraftapps:v<hash>
 Release notes list the exact Craft app versions and SHA-256 checksums shipped in
 that image. See the repository's **Releases** page for details.
 
-To build the image yourself, materialise the LFS assets first, then build and run
-the included image:
+To build the image yourself, just build it; the Dockerfile downloads and
+verifies the pinned releases in a builder stage (nothing has to be prepared
+up front):
 
 ```sh
-./prepare-public.sh
 docker build -t use-craft-apps .
 docker run --rm -p 8080:80 use-craft-apps
 ```
@@ -152,16 +156,23 @@ support.
 
 ### Cloudflare Pages (recommended for free tier)
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/liyu1981/deploy-usecraftapps)
+Deploys are **manual and tag-exact**. In GitHub, open
+**Actions → Deploy to Cloudflare Pages → Run workflow**, enter a release tag (or
+leave it blank for the latest one); the workflow checks out that tag, builds the
+site from its pinned upstream releases, and uploads it with Wrangler (Direct
+Upload).
 
-Use the included `wrangler.toml`:
+One-time setup:
 
-- **Build command:** `bash prepare-cloudflare.sh`
-- **Build output directory:** `workspace/public`
-- `prepare-cloudflare.sh` materializes the LFS assets, copies them into the
-  gitignored `workspace/public/` folder, splits any `*_bg.wasm` above 20 MB into
-  chunks of at most 20 MB, and installs a small client-side bootstrap
-  (`stitch-bootstrap.js`). The bootstrap fetches the chunks sequentially and
+1. Create a Cloudflare Pages project with **Direct Upload** (do *not* connect it
+to Git, so it does not rebuild on every push). Attach your custom domain there.
+2. Add the repository secrets `CLOUDFLARE_API_TOKEN` (Account → Cloudflare
+   Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID`.
+3. Run the **Deploy to Cloudflare Pages** workflow for the tag you want live.
+
+`prepare-cloudflare.sh` builds `public/`, copies it into the gitignored
+`workspace/public/` folder, splits any `*_bg.wasm` above 20 MB into chunks of at
+most 20 MB, and installs a small client-side bootstrap (`stitch-bootstrap.js`). The bootstrap fetches the chunks sequentially and
   stitches them back into one `ArrayBuffer` before `WebAssembly` instantiation.
 - This keeps every file under Cloudflare Pages' 25 MB per-file limit, avoids R2
   and Functions, and stays within the free tier with no per-request operation
@@ -196,18 +207,16 @@ Use the included `wrangler.toml`:
    - **Install Command:** leave empty
 4. Click **Deploy**.
 
-`prepare-public.sh` runs during the build and pulls the Git LFS assets (WebAssembly and
-large part files) into `public/`, so the deployed site serves the real binaries instead
-of LFS pointer files. If you prefer, you can also enable **Git LFS** in the project's
-**Settings → Git**; the build command remains a safe fallback that materialises any
-remaining pointers.
+`prepare-public.sh` runs during the build and downloads the pinned upstream
+release archives into `public/`, verifying each against the SHA-256 recorded in
+`.craft-versions`.
 
 Every push to the production branch redeploys automatically. To update the Craft apps later,
 run `./update-crafts.sh`, commit, and push.
 
 #### Option B — Vercel CLI
 
-The Vercel CLI uploads your local working tree, so materialise the LFS assets first:
+The Vercel CLI uploads your local working tree, so build `public/` first:
 
 ```sh
 ./prepare-public.sh
@@ -238,9 +247,8 @@ Use the included `netlify.toml`:
 
 - **Build command:** `bash prepare-public.sh`
 - **Publish directory:** `public`
-- Set `GIT_LFS_ENABLED=true` in the Netlify site settings (it must be set in the UI,
-  not only in `netlify.toml`, so it is available before clone). `prepare-public.sh`
-  also pulls LFS objects as a fallback.
+- `prepare-public.sh` downloads and verifies the pinned upstream releases; no LFS
+  settings are needed.
 - **Storage/egress caution:** the site ships large WebAssembly binaries. Reduce retained
   deploy history to save storage and monitor bandwidth/egress usage.
 
@@ -248,40 +256,52 @@ Use the included `netlify.toml`:
 
 | Path | Purpose |
 |---|---|
-| `public/` | Generated static site from the upstream web releases. Do not edit by hand. |
+| `public/` | Generated static site. Not committed; rebuilt by `prepare-public.sh`. |
 | `crafts.txt` | List of craft apps (slug, display name, description) to deploy. |
-| `update-crafts.sh` | Downloads the latest (or a pinned) web release for every app into `public/`. |
-| `cron-update.sh` | Pulls, updates, commits, and pushes automatically (for cron). |
-| `.craft-versions` | Release tag and checksum last pulled for each app. |
+| `.craft-versions` | Pinned upstream release tag and archive SHA-256 per app (frozen format: tag names derive from it). |
+| `.craft-refs` | Upstream commit each pinned tag points at (provenance only). |
+| `assets/` | Small committed icons/hero images used by the landing page. |
+| `patches/` | Per-app PWA/index.html fixes applied after extraction. |
+| `update-crafts.sh` | `--build` materialises `public/` from the pins; default refreshes the pins and tags a release. |
+| `prepare-public.sh` | Build entrypoint used by all deploy targets (CI, Vercel, Netlify, Docker). |
+| `prepare-cloudflare.sh` | Builds and splits oversized WASM for Cloudflare Pages. |
+| `cron-update.sh` | Pulls, refreshes pins, commits, tags and pushes automatically (for cron). |
+| `scripts/rewrite-history.sh` | One-off migration that drops LFS objects from history. |
 | `vercel.json` | Tells Vercel to serve `public/` and sets the required cache/MIME headers. |
-| `dev.sh` | Local preview server (`./dev.sh [port]`, binds 0.0.0.0). |
-| `prepare-public.sh` | Materialise Git LFS assets in `public/` for self-hosting. |
+| `dev.sh` | Local preview server (`./dev.sh [port]`, builds `public/` if missing). |
 
 ## Update to the latest releases
 
 Requirements: `bash`, `curl`, `unzip`, and `sha256sum` (or `shasum`).
 
 ```sh
-./update-crafts.sh                       # latest upstream releases
+./update-crafts.sh                       # pin the latest upstream releases, then build
 ./update-crafts.sh photocraft v0.16.0    # pin one app to a specific release
 ./update-crafts.sh --force               # re-download everything, even when versions are unchanged
+./update-crafts.sh --no-push             # update pins + build without commit/tag/push
+./update-crafts.sh --build               # build public/ from the current pins (offline-friendly)
 ```
 
-The script:
+In update mode the script:
 
 1. Resolves the latest release tag for each app from GitHub (or uses the tag you pass).
-2. Downloads `<app>-web-<version>.zip`.
-3. Verifies it against the release's `SHA256SUMS.txt`.
+2. Downloads `<app>-web-<version>.zip` into `.craft-cache/` and verifies it against the
+   release's `SHA256SUMS.txt` (falling back to the downloaded file's hash).
+3. Records the tag + SHA-256 in `.craft-versions` and the upstream commit in `.craft-refs`.
 4. Rebuilds `public/` with one subfolder per app plus a landing page.
-5. Writes `.craft-versions`.
+5. Commits only the metadata, creates a `v<hash>` tag and pushes (unless `--no-push`).
 
-Review and commit the result:
+Review and commit the result manually when using `--no-push`:
 
 ```sh
-git add public .craft-versions crafts.txt
+git add .craft-versions .craft-refs crafts.txt assets
 git commit -m "Update Craft apps web"
-git push
+git push --follow-tags
 ```
+
+Builds never mutate the pins: `prepare-public.sh` runs `--build`, which downloads the
+exact pinned releases, verifies each SHA-256, and fails loudly if an upstream asset was
+replaced or removed.
 
 ## Automated updates (cron)
 
@@ -290,10 +310,12 @@ pushes only when something changed. Configure an `origin` remote and git identit
 install it with `crontab -e` (adjust the path; this runs daily at 04:00):
 
 ```cron
-0 4 * * * /home/yli/deploy-photocraftweb/cron-update.sh >> /home/yli/craft-update.log 2>&1
+0 4 * * * /home/yli/deploy-usecraftapps/cron-update.sh >> /home/yli/craft-update.log 2>&1
 ```
 
-Each push triggers a new Vercel deployment automatically.
+Each push of a new `v<hash>` tag triggers the release notes and the tagged Docker
+image build. Cloudflare Pages deploys are manual (see above), so you decide when a
+tag goes live. Vercel/Netlify deployments follow their own branch settings.
 
 ## License
 
