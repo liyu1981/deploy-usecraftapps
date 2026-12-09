@@ -212,9 +212,10 @@ while IFS= read -r line; do
   [[ -z "$line" ]] && continue
   slug="${line%% *}"
   rest0="${line#* }"
-  name="${rest0%% *}"
-  rest="${rest0#* }"
-  rest="${rest# }"
+  # The display name may contain spaces; it runs up to the first quoted field.
+  name="${rest0%%\"*}"
+  name="$(printf '%s' "$name" | sed -e 's/[[:space:]]*$//')"
+  rest="${rest0#*\"}"
   tmp="${rest#\"}"
   short="${tmp%%\"*}"
   tmp="${tmp#*\"}"
@@ -245,6 +246,21 @@ for i in "${!SLUGS[@]}"; do
   WEB_OK[$i]=0
   TAGS[$i]=""
 done
+
+# Apps whose web build must stay disabled even when a web release exists:
+# their WebAssembly app is barely more than a stub. The landing page keeps
+# their card but links it to the GitHub releases page instead of a web build.
+#   anicraft: no web release asset (native only)
+#   craft-anything: web release exists but the wasm app is a stub
+WEB_DISABLED=(anicraft craft-anything)
+
+app_web_disabled() {
+  local target="$1" d
+  for d in "${WEB_DISABLED[@]}"; do
+    [[ "$d" == "$target" ]] && return 0
+  done
+  return 1
+}
 
 
 app_index() {
@@ -366,6 +382,20 @@ REF_LINES=()
 for i in "${!SLUGS[@]}"; do
   slug="${SLUGS[$i]}"
   OWNER="$(app_owner "$slug")"
+
+  # Keep stub/native-only apps out of the web build; preserve their existing
+  # pins so .craft-versions/.craft-refs keep recording them unchanged.
+  if app_web_disabled "$slug"; then
+    log "[$slug] web build disabled; its card will link to the GitHub releases page"
+    TAGS[$i]="$(pin_tag "$slug" || true)"
+    if [[ "$MODE" == "update" ]]; then
+      old_line="$(pin_line "$slug" || true)"
+      [[ -n "$old_line" ]] && META_LINES+=("$old_line")
+      old_ref="$(grep -E "^${slug}=" "$REFS_FILE" 2>/dev/null | head -n 1 || true)"
+      [[ -n "$old_ref" ]] && REF_LINES+=("$old_ref")
+    fi
+    continue
+  fi
 
   if [[ "$MODE" == "build" ]]; then
     if ! TAG="$(pin_tag "$slug")" || [[ -z "$TAG" ]]; then
@@ -700,10 +730,13 @@ INDEX="$STAGE_PUBLIC/index.html"
     .card:hover .launch { color: var(--ink); }
 
     /* Apps without a web build yet stay visible, but are not clickable. */
-    .icon-tile.disabled, .card.disabled { opacity: .5; cursor: default; }
+    /* Stub/native-only apps stay visible, greyed out, but link to their
+       GitHub releases page instead of a web build. */
+    .icon-tile.disabled, .card.disabled { opacity: .55; }
+    .icon-tile.disabled:hover, .card.disabled:hover { opacity: .8; }
     .icon-tile.disabled img, .card.disabled .card-hero img { filter: grayscale(1); }
     .icon-tile.disabled:hover img, .card.disabled:hover .card-hero img { transform: none; }
-    .icon-tile.disabled:hover span { color: var(--muted); }
+    .icon-tile.disabled:hover span { color: var(--accent-ink); }
     .card.disabled .card-num { background: var(--line-strong); }
     .badge.unavailable { border-color: var(--line-strong); color: var(--faint); }
 
@@ -752,12 +785,13 @@ HTML
   for i in "${!SLUGS[@]}"; do
     slug="${SLUGS[$i]}"
     name="${NAMES[$i]}"
+    owner="$(app_owner "$slug")"
     if [[ -f "$STAGE_PUBLIC/icons/$slug.webp" ]]; then icon_file="$slug.webp"; elif [[ -f "$STAGE_PUBLIC/icons/$slug.svg" ]]; then icon_file="$slug.svg"; else icon_file="$slug.webp"; fi
     icon_img="<img src=\"./icons/$icon_file\" alt=\"$name\" onerror=\"this.outerHTML='<div class=&quot;fallback&quot;>${name:0:1}</div>'\">"
     if (( WEB_OK[$i] )); then
       printf '          <a class="icon-tile" href="./%s/" title="Launch %s">%s<span>%s</span></a>\n' "$slug" "$name" "$icon_img" "$name"
     else
-      printf '          <span class="icon-tile disabled" aria-disabled="true" title="Web build not available yet">%s<span>%s</span></span>\n' "$icon_img" "$name"
+      printf '          <a class="icon-tile disabled" href="https://github.com/%s/%s/releases" target="_blank" rel="noopener" title="Web build not available; view releases on GitHub">%s<span>%s</span></a>\n' "$owner" "$slug" "$icon_img" "$name"
     fi
   done
   cat <<'HTML'
@@ -787,12 +821,13 @@ HTML
     tag="${TAGS[$i]}"
     if [[ "$status_code" == "early" ]]; then status_label="Early alpha"; else status_label="In development"; fi
     num=$(printf '%02d' $((i+1)))
+    owner="$(app_owner "$slug")"
     if (( WEB_OK[$i] )); then
       printf '      <a class="card" href="./%s/">\n' "$slug"
       version_text="$tag"
     else
-      printf '      <div class="card disabled" aria-disabled="true">\n'
-      version_text="Web soon"
+      printf '      <a class="card disabled" href="https://github.com/%s/%s/releases" target="_blank" rel="noopener">\n' "$owner" "$slug"
+      version_text="${tag:-Web soon}"
     fi
     printf '        <div class="card-head"><span class="card-num">%s</span><span class="card-cat">%s</span></div>\n' "$num" "$cat"
     printf '        <div class="card-hero">'
@@ -812,10 +847,10 @@ HTML
       printf '          <span class="launch">Launch %s →</span>\n' "$name"
     else
       printf '          <div class="badges"><span class="badge status">%s</span><span class="badge">Installers ready</span><span class="badge">macOS</span><span class="badge">Windows</span><span class="badge">Linux</span><span class="badge unavailable">Web build unavailable</span></div>\n' "$status_label"
-      printf '          <span class="launch">Web build coming soon</span>\n'
+      printf '          <span class="launch">View releases on GitHub →</span>\n'
     fi
     printf '        </div>\n'
-    if (( WEB_OK[$i] )); then printf '      </a>\n'; else printf '      </div>\n'; fi
+    printf '      </a>\n'
   done
   cat <<'HTML'
     </div>
