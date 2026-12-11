@@ -1,4 +1,4 @@
-photocraft=v0.24.4 ref=62a9c809db93892fd8307ff9d35264e18452db34
+photocraft=v0.24.6 ref=3d66f4ef4448acd3ff969884df052d4b8cacf2f7
 vectorcraft=v0.25.3 ref=c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
 filmcraft=v0.21.1 ref=b2853f13f27f3bafdaf96666f9c5f121bf98f7df
 lightcraft=v0.22.0 ref=84fad67b66816941bd8b35adf86f60ec5155413c
@@ -12,7 +12,7 @@ soundcraft=v0.21.0 ref=8e700934fd37f74377b21d8625329ac517012e54
 deckcraft=v0.20.0 ref=99f845c691382f9d6e38d224cd19b617ac49096d
 cadcraft=v0.21.0 ref=8c0f7658a3cadea9c9b303bd1cc80b5108328bc6
 gridcraft=v0.20.0 ref=fc9fd456b70041e7beced6d295085b83349c3ea3
-solidcraft=v0.60.0 ref=46144b5062e8a7d3586def95ee85dcd79bc89a77
+solidcraft=v0.60.2 ref=f4a4d76596666b3144334aeb2e45bb6025b3a83d
 craft-anything=v0.7.0 ref=147ae6fec8af767c5e90dc190794c2610431d52e
 texturecraft=v0.7.3 ref=ba453860ff28cca2a571b95cebbe19753a8713e5
 materialcraft=v0.5.0 ref=c913d46dd0d04061be13b885212dc366e6a89123
