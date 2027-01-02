@@ -12,7 +12,7 @@ soundcraft=v0.21.0 ref=8e700934fd37f74377b21d8625329ac517012e54
 deckcraft=v0.21.0 ref=fc21937dcc043c6bff4f3e393521539db1ef3edc
 cadcraft=v0.22.1 ref=298515c692d8e90ad93683275c3fbb76b3a4a687
 gridcraft=v0.20.0 ref=fc9fd456b70041e7beced6d295085b83349c3ea3
-solidcraft=v0.79.0 ref=5aa5a2321c2b3c37799ce69174d7ccbf438618ff
+solidcraft=v0.80.0 ref=efcae7182fcf1421e9bd59774c076fd3cf5ff350
 craft-anything=v0.7.0 ref=147ae6fec8af767c5e90dc190794c2610431d52e
 texturecraft=v0.7.4 ref=a9bcffc905db6ae3d9c421474ac21b5c3d692227
 materialcraft=v0.5.0 ref=c913d46dd0d04061be13b885212dc366e6a89123
